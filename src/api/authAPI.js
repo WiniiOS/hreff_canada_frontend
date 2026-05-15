@@ -8,7 +8,21 @@ export const authAPI = {
 
   // Inscription
   register: async (userData) => {
-    return axiosClient.post('/auth/register', userData);
+    // Envoyer TOUS les champs requis par l'API
+    const payload = {
+      email: userData.email,
+      password: userData.password,
+      confirmPassword: userData.confirmPassword,
+      userType: userData.userType,
+      birthYear: parseInt(userData.birthYear),
+      gender: userData.gender,
+      maritalStatus: userData.maritalStatus,
+      country: userData.country
+    };
+    
+    console.log('📤 Register payload (final):', payload);
+    
+    return axiosClient.post('/auth/register', payload);
   },
 
   // Mot de passe oublié

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { chatAPI, matchAPI } from '../../api';
 import { useAuth } from '../../contexts/AuthContext';
@@ -19,51 +19,10 @@ const ChatPage = () => {
   const messagesEndRef = useRef(null);
   const chatContainerRef = useRef(null);
 
-  useEffect(() => {
-    if (matchId) {
-      loadConversation();
-    }
-  }, [matchId]);
-
-  useEffect(() => {
-    if (user && matchId) {
-      setupWebSocket();
-      return () => {
-        if (socket) {
-          socket.close();
-        }
-      };
-    }
-  }, [user, matchId]);
-
-  useEffect(() => {
-    scrollToBottom();
-  }, [messages]);
-
-  const setupWebSocket = () => {
-    const token = localStorage.getItem('access_token');
-    const ws = chatAPI.connectWebSocket(token);
+  // Fonction pour charger la conversation
+  const loadConversation = useCallback(async () => {
+    if (!matchId) return;
     
-    ws.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-      
-      switch (data.type) {
-        case 'new_message':
-          setMessages(prev => [...prev, data.message]);
-          break;
-        case 'message_read':
-          // Marquer message comme lu
-          break;
-        case 'user_typing':
-          // Gérer typing indicator
-          break;
-      }
-    };
-    
-    setSocket(ws);
-  };
-
-  const loadConversation = async () => {
     setLoading(true);
     try {
       // Charger les messages
@@ -87,10 +46,66 @@ const ChatPage = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [matchId, socket]);
 
+  // Fonction pour configurer WebSocket
+  const setupWebSocket = useCallback(() => {
+    if (!user || !matchId) return;
+    
+    const token = localStorage.getItem('access_token');
+    const ws = chatAPI.connectWebSocket(token);
+    
+    ws.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+      
+      switch (data.type) {
+        case 'new_message':
+          setMessages(prev => [...prev, data.message]);
+          break;
+        case 'message_read':
+          // Marquer message comme lu
+          // Implémentez la logique ici si nécessaire
+          break;
+        case 'user_typing':
+          // Gérer typing indicator
+          // Implémentez la logique ici si nécessaire
+          break;
+        default:
+          // Gérer les types de messages inconnus
+          console.warn('Type de message WebSocket inconnu:', data.type);
+          break;
+      }
+    };
+    
+    setSocket(ws);
+  }, [user, matchId]);
+
+  // Effet pour charger la conversation
+  useEffect(() => {
+    loadConversation();
+  }, [loadConversation]);
+
+  // Effet pour configurer WebSocket
+  useEffect(() => {
+    setupWebSocket();
+    
+    // Nettoyage à la destruction du composant
+    return () => {
+      if (socket) {
+        socket.close();
+        setSocket(null);
+      }
+    };
+  }, [setupWebSocket, socket]);
+
+  // Effet pour scroll automatique
+  useEffect(() => {
+    scrollToBottom();
+  }, [messages]);
+
+  // Fonction pour envoyer un message
   const sendMessage = async () => {
-    if (!newMessage.trim() || sending) return;
+    if (!newMessage.trim() || sending || !socket) return;
     
     setSending(true);
     try {
@@ -99,13 +114,11 @@ const ChatPage = () => {
       setNewMessage('');
       
       // Envoyer via WebSocket
-      if (socket) {
-        socket.send(JSON.stringify({
-          type: 'send_message',
-          matchId,
-          content: message.content
-        }));
-      }
+      socket.send(JSON.stringify({
+        type: 'send_message',
+        matchId,
+        content: message.content
+      }));
     } catch (error) {
       console.error('Erreur envoi message:', error);
     } finally {
@@ -113,6 +126,7 @@ const ChatPage = () => {
     }
   };
 
+  // Gestionnaire d'appui sur les touches
   const handleKeyPress = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -120,10 +134,12 @@ const ChatPage = () => {
     }
   };
 
+  // Scroll vers le bas
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
+  // Débloquer infos personnelles
   const unlockPersonalInfo = async () => {
     if (!match || match.personalInfoUnlocked) return;
     
@@ -135,21 +151,51 @@ const ChatPage = () => {
       }
     } catch (error) {
       console.error('Erreur déblocage:', error);
+      alert('Erreur lors du déblocage: ' + error.message);
     }
   };
 
+  // Débloquer numéro de téléphone
   const unlockPhoneNumber = async () => {
     if (!match || !match.personalInfoUnlocked || match.phoneNumberUnlocked) return;
     
     try {
       const result = await matchAPI.unlockPhoneNumber(matchId);
       if (result.success) {
-        setMatch(prev => ({ ...prev, phoneNumberUnlocked: true }));
+        setMatch(prev => ({ 
+          ...prev, 
+          phoneNumberUnlocked: true,
+          user: {
+            ...prev.user,
+            phoneNumber: result.phoneNumber
+          }
+        }));
         alert(`Numéro de téléphone débloqué : ${result.phoneNumber}`);
       }
     } catch (error) {
       console.error('Erreur déblocage téléphone:', error);
+      alert('Erreur lors du déblocage du téléphone: ' + error.message);
     }
+  };
+
+  // Fonction pour formater l'heure
+  const formatMessageTime = (timestamp) => {
+    return new Date(timestamp).toLocaleTimeString([], { 
+      hour: '2-digit', 
+      minute: '2-digit' 
+    });
+  };
+
+  // Fonction pour obtenir l'initiale du partenaire
+  const getPartnerInitial = () => {
+    return match?.user?.username?.charAt(0).toUpperCase() || '?';
+  };
+
+  // Fonction pour obtenir le type de partenaire
+  const getPartnerType = () => {
+    return match?.user?.userType === 'PRINCIPAL' 
+      ? 'Requérant Principal' 
+      : 'Requérant Secondaire';
   };
 
   if (loading) {
@@ -185,14 +231,12 @@ const ChatPage = () => {
           
           <div className="chat-partner-info">
             <div className="partner-avatar">
-              {match.user?.username?.charAt(0).toUpperCase() || '?'}
+              {getPartnerInitial()}
             </div>
             <div className="partner-details">
               <h3>{match.user?.username || 'Utilisateur'}</h3>
               <p className="partner-type">
-                {match.user?.userType === 'PRINCIPAL' 
-                  ? 'Requérant Principal' 
-                  : 'Requérant Secondaire'}
+                {getPartnerType()}
               </p>
             </div>
           </div>
@@ -239,10 +283,7 @@ const ChatPage = () => {
                     {message.content}
                   </div>
                   <div className="message-time">
-                    {new Date(message.createdAt).toLocaleTimeString([], { 
-                      hour: '2-digit', 
-                      minute: '2-digit' 
-                    })}
+                    {formatMessageTime(message.createdAt)}
                   </div>
                 </div>
               ))}
@@ -267,6 +308,7 @@ const ChatPage = () => {
               onClick={sendMessage}
               disabled={!newMessage.trim() || sending}
               className="btn-send"
+              aria-label="Envoyer le message"
             >
               {sending ? '...' : '➤'}
             </button>

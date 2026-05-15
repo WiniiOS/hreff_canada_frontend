@@ -1,22 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
-import { matchAPI, chatAPI } from '../../api';
-import { useAuth } from '../../contexts/AuthContext';
+import { matchAPI } from '../../api'; // Retirer chatAPI non utilisé
 import '../../styles/components.css';
 
 const MatchesPage = () => {
-  const { user } = useAuth();
   const [matches, setMatches] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState('all'); // all, active, pending, blocked
   const [initiatingChat, setInitiatingChat] = useState(null);
 
-  useEffect(() => {
-    loadMatches();
-  }, []);
-
-  const loadMatches = async () => {
+  // Fonction pour charger les matches
+  const loadMatches = useCallback(async () => {
     setLoading(true);
     setError('');
     
@@ -29,8 +24,13 @@ const MatchesPage = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
+  useEffect(() => {
+    loadMatches();
+  }, [loadMatches]);
+
+  // Fonction pour initier une discussion
   const handleInitiateChat = async (matchId) => {
     if (!window.confirm('Initier une discussion coûte 500 ❤️. Continuer ?')) {
       return;
@@ -58,6 +58,7 @@ const MatchesPage = () => {
     }
   };
 
+  // Fonction pour débloquer les infos personnelles
   const handleUnlockPersonalInfo = async (matchId) => {
     if (!window.confirm('Débloquer les infos personnelles coûte 1000 ❤️. Continuer ?')) {
       return;
@@ -80,6 +81,7 @@ const MatchesPage = () => {
     }
   };
 
+  // Fonction pour bloquer un match
   const handleBlockMatch = async (matchId) => {
     const reason = prompt('Veuillez indiquer la raison du blocage :');
     if (!reason) return;
@@ -103,6 +105,7 @@ const MatchesPage = () => {
     }
   };
 
+  // Filtrer les matches selon le filtre sélectionné
   const filteredMatches = matches.filter(match => {
     if (filter === 'all') return true;
     if (filter === 'active') return match.chatStatus === 'ACTIVE';
@@ -110,6 +113,60 @@ const MatchesPage = () => {
     if (filter === 'blocked') return match.status === 'BLOCKED';
     return true;
   });
+
+  // Fonction pour obtenir le texte du filtre vide
+  const getEmptyFilterText = () => {
+    switch (filter) {
+      case 'all':
+        return 'Commencez à liker des profils pour trouver des matches !';
+      case 'active':
+        return 'Aucune discussion active pour le moment';
+      case 'pending':
+        return 'Tous vos matches ont des discussions initiées';
+      case 'blocked':
+        return 'Aucun match bloqué';
+      default:
+        return 'Aucun match trouvé';
+    }
+  };
+
+  // Fonction pour formater l'âge
+  const formatAge = (birthYear) => {
+    if (!birthYear) return '?';
+    const age = new Date().getFullYear() - birthYear;
+    return `${age} ans`;
+  };
+
+  // Fonction pour formater la date
+  const formatDate = (dateString) => {
+    if (!dateString) return '';
+    return new Date(dateString).toLocaleDateString('fr-FR', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric'
+    });
+  };
+
+  // Fonction pour obtenir le statut du match
+  const getMatchStatusText = (status) => {
+    switch (status) {
+      case 'MATCHED':
+        return 'Match';
+      case 'PENDING':
+        return 'En attente';
+      case 'BLOCKED':
+        return 'Bloqué';
+      case 'ARCHIVED':
+        return 'Archivé';
+      default:
+        return 'Inconnu';
+    }
+  };
+
+  // Fonction pour obtenir le statut de la discussion
+  const getChatStatusText = (chatInitiated) => {
+    return chatInitiated ? 'Active' : 'Non initiée';
+  };
 
   if (loading) {
     return (
@@ -139,7 +196,7 @@ const MatchesPage = () => {
           <div className="matches-title">
             <h1>Mes Matches</h1>
             <p className="matches-count">
-              {matches.length} match{matches.length > 1 ? 'es' : ''} au total
+              {matches.length} match{matches.length !== 1 ? 'es' : ''} au total
             </p>
           </div>
           
@@ -177,13 +234,7 @@ const MatchesPage = () => {
             <div className="empty-icon">💔</div>
             <h2>Pas encore de matches</h2>
             <p>
-              {filter === 'all' 
-                ? 'Commencez à liker des profils pour trouver des matches !'
-                : filter === 'active'
-                ? 'Aucune discussion active pour le moment'
-                : filter === 'pending'
-                ? 'Tous vos matches ont des discussions initiées'
-                : 'Aucun match bloqué'}
+              {getEmptyFilterText()}
             </p>
             {filter === 'all' && (
               <Link to="/search" className="btn btn-primary">
@@ -193,130 +244,144 @@ const MatchesPage = () => {
           </div>
         ) : (
           <div className="matches-grid">
-            {filteredMatches.map((match) => (
-              <div key={match.id} className="match-card">
-                <div className="match-card-header">
-                  <div className="match-avatar">
-                    {match.user?.username?.charAt(0)?.toUpperCase() || '?'}
-                  </div>
-                  <div className="match-info">
-                    <h3 className="match-name">
-                      {match.user?.username || 'Utilisateur'}
-                    </h3>
-                    <div className="match-details">
-                      <span className="match-type">
-                        {match.user?.userType === 'PRINCIPAL' 
-                          ? 'Requérant Principal' 
-                          : 'Requérant Secondaire'}
-                      </span>
-                      <span className="match-location">
-                        {match.user?.city}, {match.user?.country}
-                      </span>
-                    </div>
-                    <div className="match-stats">
-                      <span className="match-age">
-                        {match.user?.age || '?'} ans
-                      </span>
-                      {match.user?.isVerified && (
-                        <span className="verified-badge">✓ Vérifié</span>
-                      )}
-                    </div>
-                  </div>
-                </div>
+            {filteredMatches.map((match) => {
+              const partner = match.user || match.partner || {};
+              const partnerInitial = partner.username?.charAt(0)?.toUpperCase() || '?';
+              const partnerName = partner.username || 'Utilisateur';
+              const partnerType = partner.userType === 'PRINCIPAL' 
+                ? 'Requérant Principal' 
+                : 'Requérant Secondaire';
+              const location = partner.city && partner.country 
+                ? `${partner.city}, ${partner.country}`
+                : partner.city || partner.country || 'Localisation inconnue';
+              const partnerAge = formatAge(partner.birthYear);
+              const isPartnerVerified = partner.isVerified;
 
-                <div className="match-card-content">
-                  <div className="match-status">
-                    <div className="status-item">
-                      <span className="status-label">Statut:</span>
-                      <span className={`status-value ${match.status?.toLowerCase()}`}>
-                        {match.status === 'MATCHED' ? 'Match' : 
-                         match.status === 'PENDING' ? 'En attente' : 
-                         match.status === 'BLOCKED' ? 'Bloqué' : 'Archivé'}
-                      </span>
+              return (
+                <div key={match.id} className="match-card">
+                  <div className="match-card-header">
+                    <div className="match-avatar">
+                      {partnerInitial}
                     </div>
-                    
-                    <div className="status-item">
-                      <span className="status-label">Discussion:</span>
-                      <span className={`status-value ${match.chatStatus?.toLowerCase()}`}>
-                        {match.chatInitiated ? 'Active' : 'Non initiée'}
-                      </span>
-                    </div>
-                    
-                    <div className="status-item">
-                      <span className="status-label">Infos débloquées:</span>
-                      <span className="status-value">
-                        {match.personalInfoUnlocked ? '✅ Oui' : '❌ Non'}
-                      </span>
-                    </div>
-                    
-                    <div className="status-item">
-                      <span className="status-label">Téléphone:</span>
-                      <span className="status-value">
-                        {match.phoneNumberUnlocked ? '✅ Oui' : '❌ Non'}
-                      </span>
+                    <div className="match-info">
+                      <h3 className="match-name">
+                        {partnerName}
+                      </h3>
+                      <div className="match-details">
+                        <span className="match-type">
+                          {partnerType}
+                        </span>
+                        <span className="match-location">
+                          {location}
+                        </span>
+                      </div>
+                      <div className="match-stats">
+                        <span className="match-age">
+                          {partnerAge}
+                        </span>
+                        {isPartnerVerified && (
+                          <span className="verified-badge">✓ Vérifié</span>
+                        )}
+                      </div>
                     </div>
                   </div>
 
-                  {match.lastMessage && (
-                    <div className="last-message">
-                      <span className="last-message-label">Dernier message:</span>
-                      <p className="last-message-content">
-                        {match.lastMessage.content}
-                      </p>
-                      <span className="last-message-time">
-                        {new Date(match.lastMessage.createdAt).toLocaleDateString()}
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                <div className="match-card-actions">
-                  {match.chatInitiated ? (
-                    <>
-                      <Link 
-                        to={`/chat/${match.id}`}
-                        className="btn btn-primary"
-                      >
-                        💬 Ouvrir le chat
-                      </Link>
+                  <div className="match-card-content">
+                    <div className="match-status">
+                      <div className="status-item">
+                        <span className="status-label">Statut:</span>
+                        <span className={`status-value ${match.status?.toLowerCase()}`}>
+                          {getMatchStatusText(match.status)}
+                        </span>
+                      </div>
                       
-                      {!match.personalInfoUnlocked && (
-                        <button
-                          onClick={() => handleUnlockPersonalInfo(match.id)}
-                          className="btn btn-outline"
-                          title="Débloquer infos personnelles (1000 ❤️)"
+                      <div className="status-item">
+                        <span className="status-label">Discussion:</span>
+                        <span className={`status-value ${match.chatStatus?.toLowerCase()}`}>
+                          {getChatStatusText(match.chatInitiated)}
+                        </span>
+                      </div>
+                      
+                      <div className="status-item">
+                        <span className="status-label">Infos débloquées:</span>
+                        <span className="status-value">
+                          {match.personalInfoUnlocked ? '✅ Oui' : '❌ Non'}
+                        </span>
+                      </div>
+                      
+                      <div className="status-item">
+                        <span className="status-label">Téléphone:</span>
+                        <span className="status-value">
+                          {match.phoneNumberUnlocked ? '✅ Oui' : '❌ Non'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {match.lastMessage && (
+                      <div className="last-message">
+                        <span className="last-message-label">Dernier message:</span>
+                        <p className="last-message-content">
+                          {match.lastMessage.content}
+                        </p>
+                        <span className="last-message-time">
+                          {formatDate(match.lastMessage.createdAt)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="match-card-actions">
+                    {match.chatInitiated ? (
+                      <>
+                        <Link 
+                          to={`/chat/${match.id}`}
+                          className="btn btn-primary"
+                          title="Ouvrir la conversation"
                         >
-                          🔓 Infos
-                        </button>
-                      )}
-                    </>
-                  ) : (
-                    <button
-                      onClick={() => handleInitiateChat(match.id)}
-                      disabled={initiatingChat === match.id}
-                      className="btn btn-primary"
-                    >
-                      {initiatingChat === match.id ? (
-                        'Initialisation...'
-                      ) : (
-                        <>
-                          💬 Initier discussion (500 ❤️)
-                        </>
-                      )}
-                    </button>
-                  )}
-                  
-                  {match.status !== 'BLOCKED' && (
-                    <button
-                      onClick={() => handleBlockMatch(match.id)}
-                      className="btn btn-text btn-danger"
-                    >
-                      🚫 Bloquer
-                    </button>
-                  )}
+                          💬 Ouvrir le chat
+                        </Link>
+                        
+                        {!match.personalInfoUnlocked && (
+                          <button
+                            onClick={() => handleUnlockPersonalInfo(match.id)}
+                            className="btn btn-outline"
+                            title="Débloquer infos personnelles (1000 ❤️)"
+                            disabled={initiatingChat === match.id}
+                          >
+                            🔓 Infos
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <button
+                        onClick={() => handleInitiateChat(match.id)}
+                        disabled={initiatingChat === match.id}
+                        className="btn btn-primary"
+                        title="Initier la discussion (500 ❤️)"
+                      >
+                        {initiatingChat === match.id ? (
+                          'Initialisation...'
+                        ) : (
+                          <>
+                            💬 Initier discussion
+                          </>
+                        )}
+                      </button>
+                    )}
+                    
+                    {match.status !== 'BLOCKED' && (
+                      <button
+                        onClick={() => handleBlockMatch(match.id)}
+                        className="btn btn-text btn-danger"
+                        title="Bloquer ce match"
+                      >
+                        🚫 Bloquer
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 

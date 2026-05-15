@@ -26,8 +26,7 @@ export const chatAPI = {
     };
 
     socket.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-      // Gérer les messages
+      return JSON.parse(event.data);
     };
 
     return socket;

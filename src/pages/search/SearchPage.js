@@ -1,10 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { searchAPI, likeAPI } from '../../api';
 import { useAuth } from '../../contexts/AuthContext';
 import '../../styles/components.css';
 
 const SearchPage = () => {
-  const { user } = useAuth();
+  const { user } = useAuth(); // Conserver user pour utilisation
   const [profiles, setProfiles] = useState([]);
   const [currentProfile, setCurrentProfile] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -18,20 +18,24 @@ const SearchPage = () => {
   });
   const [showFilters, setShowFilters] = useState(false);
 
-  useEffect(() => {
-    loadProfiles();
-  }, []);
-
-  const loadProfiles = async () => {
+  // Fonction pour charger les profils avec useCallback
+  const loadProfiles = useCallback(async () => {
     setLoading(true);
     setError('');
     
     try {
-      const response = await searchAPI.searchProfiles({
+      // Utiliser les informations de l'utilisateur pour les filtres par défaut
+      const searchFilters = {
         ...filters,
         limit: 10,
-        page: 1
-      });
+        page: 1,
+        // Filtrer automatiquement par type de partenaire recherché
+        userType: user?.searchPartnerType || 'SECONDARY',
+        // Exclure l'utilisateur lui-même
+        excludeUserId: user?.id
+      };
+      
+      const response = await searchAPI.searchProfiles(searchFilters);
       
       setProfiles(response.data);
       if (response.data.length > 0) {
@@ -43,9 +47,14 @@ const SearchPage = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [filters, user]);
 
-  const handleLike = async () => {
+  useEffect(() => {
+    loadProfiles();
+  }, [loadProfiles]); // Ajout de loadProfiles comme dépendance
+
+  // Fonction pour liker un profil
+  const handleLike = useCallback(async () => {
     if (!currentProfile) return;
     
     setSwipeDirection('right');
@@ -75,12 +84,14 @@ const SearchPage = () => {
         }
       } catch (error) {
         console.error('Erreur like:', error);
+        alert(error.message || 'Erreur lors du like');
         setSwipeDirection(null);
       }
     }, 300);
-  };
+  }, [currentProfile, profiles, loadProfiles]);
 
-  const handlePass = () => {
+  // Fonction pour passer un profil
+  const handlePass = useCallback(() => {
     if (!currentProfile) return;
     
     setSwipeDirection('left');
@@ -98,16 +109,18 @@ const SearchPage = () => {
       
       setSwipeDirection(null);
     }, 300);
-  };
+  }, [currentProfile, profiles, loadProfiles]);
 
-  const handleSwipe = (direction) => {
+  // Fonction pour gérer le swipe
+  const handleSwipe = useCallback((direction) => {
     if (direction === 'right') {
       handleLike();
     } else {
       handlePass();
     }
-  };
+  }, [handleLike, handlePass]);
 
+  // Fonction pour changer les filtres
   const handleFilterChange = (key, value) => {
     setFilters(prev => ({
       ...prev,
@@ -115,9 +128,47 @@ const SearchPage = () => {
     }));
   };
 
+  // Fonction pour appliquer les filtres
   const applyFilters = () => {
     loadProfiles();
     setShowFilters(false);
+  };
+
+  // Fonction pour réinitialiser les filtres
+  const resetFilters = () => {
+    setFilters({
+      minAge: 20,
+      maxAge: 45,
+      city: '',
+      onlyVerified: false,
+    });
+  };
+
+  // Fonction pour formater le texte des profils restants
+  const getRemainingProfilesText = () => {
+    const remaining = profiles.length - 1;
+    if (remaining <= 0) return 'Dernier profil';
+    return `${remaining} profil${remaining > 1 ? 's' : ''} restant${remaining > 1 ? 's' : ''}`;
+  };
+
+  // Fonction pour obtenir l'initiale du profil
+  const getProfileInitial = (profile) => {
+    return profile.username?.charAt(0).toUpperCase() || '?';
+  };
+
+  // Fonction pour obtenir le type de profil
+  const getProfileTypeText = (profile) => {
+    return profile.userType === 'PRINCIPAL' 
+      ? 'Requérant Principal' 
+      : 'Requérant Secondaire';
+  };
+
+  // Fonction pour obtenir la localisation
+  const getProfileLocation = (profile) => {
+    if (profile.city && profile.country) {
+      return `${profile.city}, ${profile.country}`;
+    }
+    return profile.city || profile.country || 'Localisation non spécifiée';
   };
 
   if (loading && !currentProfile) {
@@ -146,9 +197,14 @@ const SearchPage = () => {
         <div className="empty-state-icon">🔍</div>
         <h2>Aucun profil disponible</h2>
         <p>Revenez plus tard ou modifiez vos critères de recherche</p>
-        <button onClick={loadProfiles} className="btn btn-primary">
-          Actualiser la recherche
-        </button>
+        <div className="empty-state-actions">
+          <button onClick={loadProfiles} className="btn btn-primary">
+            Actualiser la recherche
+          </button>
+          <button onClick={resetFilters} className="btn btn-outline">
+            Réinitialiser les filtres
+          </button>
+        </div>
       </div>
     );
   }
@@ -156,6 +212,16 @@ const SearchPage = () => {
   return (
     <div className="search-page">
       <div className="container">
+        {/* En-tête */}
+        <div className="search-header">
+          <h1>Recherche de Profils</h1>
+          <p className="search-subtitle">
+            {user?.username || 'Chercheur'}, vous recherchez un {user?.searchPartnerType === 'PRINCIPAL' 
+              ? 'Requérant Principal' 
+              : 'Requérant Secondaire'}
+          </p>
+        </div>
+
         {/* Filtres */}
         <div className="filters-section">
           <button 
@@ -177,6 +243,7 @@ const SearchPage = () => {
                     value={filters.minAge}
                     onChange={(e) => handleFilterChange('minAge', parseInt(e.target.value))}
                     className="slider"
+                    aria-label="Âge minimum"
                   />
                   <input
                     type="range"
@@ -185,6 +252,7 @@ const SearchPage = () => {
                     value={filters.maxAge}
                     onChange={(e) => handleFilterChange('maxAge', parseInt(e.target.value))}
                     className="slider"
+                    aria-label="Âge maximum"
                   />
                 </div>
               </div>
@@ -195,6 +263,7 @@ const SearchPage = () => {
                   value={filters.city}
                   onChange={(e) => handleFilterChange('city', e.target.value)}
                   className="form-control"
+                  aria-label="Filtrer par ville"
                 >
                   <option value="">Toutes les villes</option>
                   <option value="Yaoundé">Yaoundé</option>
@@ -209,14 +278,20 @@ const SearchPage = () => {
                     type="checkbox"
                     checked={filters.onlyVerified}
                     onChange={(e) => handleFilterChange('onlyVerified', e.target.checked)}
+                    aria-label="Afficher uniquement les profils vérifiés"
                   />
                   <span>Profils vérifiés uniquement</span>
                 </label>
               </div>
               
-              <button onClick={applyFilters} className="btn btn-primary">
-                Appliquer les filtres
-              </button>
+              <div className="filter-actions">
+                <button onClick={applyFilters} className="btn btn-primary">
+                  Appliquer les filtres
+                </button>
+                <button onClick={resetFilters} className="btn btn-text">
+                  Réinitialiser
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -273,16 +348,17 @@ const SearchPage = () => {
               document.addEventListener('touchmove', onTouchMove);
               document.addEventListener('touchend', onTouchEnd);
             }}
+            aria-label={`Profil de ${currentProfile.username}`}
           >
             {/* Indicateurs swipe */}
             {swipeDirection === 'right' && (
-              <div className="swipe-indicator swipe-like">
+              <div className="swipe-indicator swipe-like" aria-hidden="true">
                 LIKE
               </div>
             )}
             
             {swipeDirection === 'left' && (
-              <div className="swipe-indicator swipe-pass">
+              <div className="swipe-indicator swipe-pass" aria-hidden="true">
                 PASS
               </div>
             )}
@@ -290,7 +366,7 @@ const SearchPage = () => {
             {/* Photo placeholder */}
             <div className="profile-photo-placeholder">
               <div className="profile-initials">
-                {currentProfile.username?.charAt(0).toUpperCase() || '?'}
+                {getProfileInitial(currentProfile)}
               </div>
               <div className="photo-restriction">
                 Photos disponibles après déblocage (1000 ❤️)
@@ -306,9 +382,7 @@ const SearchPage = () => {
                     <span className="badge badge-success">✓ Vérifié</span>
                   )}
                   <span className="badge badge-primary">
-                    {currentProfile.userType === 'PRINCIPAL' 
-                      ? 'Requérant Principal' 
-                      : 'Requérant Secondaire'}
+                    {getProfileTypeText(currentProfile)}
                   </span>
                 </div>
               </div>
@@ -321,19 +395,19 @@ const SearchPage = () => {
                 
                 <div className="detail-item">
                   <span className="detail-label">Profession</span>
-                  <span className="detail-value">{currentProfile.profession}</span>
+                  <span className="detail-value">{currentProfile.profession || 'Non spécifié'}</span>
                 </div>
                 
                 <div className="detail-item">
                   <span className="detail-label">Localisation</span>
                   <span className="detail-value">
-                    {currentProfile.city}, {currentProfile.country}
+                    {getProfileLocation(currentProfile)}
                   </span>
                 </div>
                 
                 <div className="detail-item">
                   <span className="detail-label">Membre depuis</span>
-                  <span className="detail-value">{currentProfile.memberSince}</span>
+                  <span className="detail-value">{currentProfile.memberSince || 'Récemment'}</span>
                 </div>
               </div>
 
@@ -344,19 +418,19 @@ const SearchPage = () => {
                   <div className="scores-grid">
                     <div className="score-item">
                       <span className="score-label">CO</span>
-                      <span className="score-value">{currentProfile.frenchScores.CO}</span>
+                      <span className="score-value">{currentProfile.frenchScores.CO || '-'}</span>
                     </div>
                     <div className="score-item">
                       <span className="score-label">CE</span>
-                      <span className="score-value">{currentProfile.frenchScores.CE}</span>
+                      <span className="score-value">{currentProfile.frenchScores.CE || '-'}</span>
                     </div>
                     <div className="score-item">
                       <span className="score-label">EO</span>
-                      <span className="score-value">{currentProfile.frenchScores.EO}</span>
+                      <span className="score-value">{currentProfile.frenchScores.EO || '-'}</span>
                     </div>
                     <div className="score-item">
                       <span className="score-label">EE</span>
-                      <span className="score-value">{currentProfile.frenchScores.EE}</span>
+                      <span className="score-value">{currentProfile.frenchScores.EE || '-'}</span>
                     </div>
                   </div>
                 </div>
@@ -378,6 +452,7 @@ const SearchPage = () => {
                 onClick={handlePass}
                 className="btn-action btn-pass"
                 disabled={swipeDirection !== null}
+                aria-label="Passer ce profil"
               >
                 <span className="btn-action-icon">✕</span>
                 <span className="btn-action-text">Passer</span>
@@ -387,6 +462,7 @@ const SearchPage = () => {
                 onClick={handleLike}
                 className="btn-action btn-like"
                 disabled={swipeDirection !== null}
+                aria-label="Liker ce profil (50 crédits)"
               >
                 <span className="btn-action-icon">❤️</span>
                 <span className="btn-action-text">Like (50 ❤️)</span>
@@ -398,7 +474,7 @@ const SearchPage = () => {
           <div className="instructions">
             <p>Glissez à droite pour liker ❤️ (50 ❤️) ou à gauche pour passer</p>
             <p className="instructions-small">
-              {profiles.length - 1} profil{profiles.length > 2 ? 's' : ''} restant{profiles.length > 2 ? 's' : ''}
+              {getRemainingProfilesText()}
             </p>
           </div>
         </div>

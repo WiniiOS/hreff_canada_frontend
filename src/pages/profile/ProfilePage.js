@@ -1,74 +1,126 @@
-// src/pages/profile/ProfilePage.js
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { userAPI, profileAPI } from '../../api';
 import { useAuth } from '../../contexts/AuthContext';
 import '../../styles/components.css';
 
 const ProfilePage = () => {
-  const { user, updateProfile } = useAuth();
+  const { updateProfile } = useAuth(); // Utiliser updateProfile
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('general');
   const [photos, setPhotos] = useState([]);
   const [uploading, setUploading] = useState(false);
+  const [error, setError] = useState('');
 
-  useEffect(() => {
-    loadProfile();
-  }, []);
-
-  const loadProfile = async () => {
+  // Fonction pour charger le profil
+  const loadProfile = useCallback(async () => {
     setLoading(true);
+    setError('');
     try {
       const profileData = await userAPI.getFullProfile();
       setProfile(profileData);
       setPhotos(profileData.photoUrls || []);
+      
+      // Mettre à jour le contexte si besoin
+      if (updateProfile && profileData) {
+        updateProfile(profileData);
+      }
     } catch (error) {
       console.error('Erreur chargement profil:', error);
+      setError('Impossible de charger votre profil');
     } finally {
       setLoading(false);
     }
-  };
+  }, [updateProfile]);
+
+  useEffect(() => {
+    loadProfile();
+  }, [loadProfile]);
 
   const handlePhotoUpload = async (e) => {
     const files = Array.from(e.target.files);
     if (files.length === 0) return;
 
     setUploading(true);
+    setError('');
     try {
       const result = await profileAPI.uploadPhotos(files);
       setPhotos(prev => [...prev, ...result.urls]);
+      
+      // Recharger le profil pour mettre à jour les données
+      await loadProfile();
     } catch (error) {
       console.error('Erreur upload photos:', error);
-      alert('Erreur lors du téléchargement des photos');
+      setError('Erreur lors du téléchargement des photos');
     } finally {
       setUploading(false);
     }
   };
 
-  const handleRemovePhoto = (index) => {
-    setPhotos(prev => prev.filter((_, i) => i !== index));
+  const handleRemovePhoto = async (index) => {
+    const photoUrl = photos[index];
+    if (!photoUrl) return;
+    
+    if (!window.confirm('Supprimer cette photo ?')) return;
+    
+    try {
+      await profileAPI.deletePhoto(photoUrl);
+      setPhotos(prev => prev.filter((_, i) => i !== index));
+      
+      // Recharger le profil pour mettre à jour les données
+      await loadProfile();
+    } catch (error) {
+      console.error('Erreur suppression photo:', error);
+      setError('Erreur lors de la suppression de la photo');
+    }
   };
 
   const handleRequestVerification = async () => {
+    if (!profile || profile.isVerified) return;
+    
     if (window.confirm('La vérification coûte 4500 ❤️. Continuer ?')) {
-
-    try {
-      const result = await profileAPI.requestVerification();
-      if (result.success) {
-        alert('Demande de vérification envoyée !');
-        loadProfile();
+      try {
+        const result = await profileAPI.requestVerification();
+        if (result.success) {
+          alert('Demande de vérification envoyée !');
+          await loadProfile();
+        }
+      } catch (error) {
+        console.error('Erreur vérification:', error);
+        setError(error.message || 'Erreur lors de la demande de vérification');
       }
-    } catch (error) {
-      console.error('Erreur vérification:', error);
-      alert(error.message || 'Erreur lors de la demande');
     }
+  };
+
+  // Fonction pour obtenir le nom d'utilisateur
+  const getUsername = () => {
+    if (!profile?.email) return 'Utilisateur';
+    return profile.email.split('@')[0];
+  };
+
+  // Fonction pour obtenir l'âge
+  const getAge = () => {
+    if (!profile?.birthYear) return 'Non spécifié';
+    const age = new Date().getFullYear() - profile.birthYear;
+    return `${age} ans`;
+  };
+
+  // Fonction pour formater la date
+  const formatDate = (dateString) => {
+    if (!dateString) return 'Non spécifié';
+    return new Date(dateString).toLocaleDateString('fr-FR', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric'
+    });
   };
 
   if (loading) {
     return (
       <div className="loading-container">
         <div className="spinner"></div>
+        <p>Chargement de votre profil...</p>
       </div>
     );
   }
@@ -77,6 +129,7 @@ const ProfilePage = () => {
     return (
       <div className="error-container">
         <h2>Profil non trouvé</h2>
+        <p>{error || 'Impossible de charger votre profil'}</p>
         <button onClick={loadProfile} className="btn btn-primary">
           Réessayer
         </button>
@@ -91,10 +144,10 @@ const ProfilePage = () => {
         <div className="profile-header">
           <div className="profile-avatar-section">
             <div className="profile-avatar">
-              {profile.email?.charAt(0).toUpperCase() || '?'}
+              {getUsername().charAt(0).toUpperCase()}
             </div>
             <div className="profile-title">
-              <h1>{profile.email?.split('@')[0]}</h1>
+              <h1>{getUsername()}</h1>
               <div className="profile-badges">
                 {profile.isVerified ? (
                   <span className="badge badge-success">✓ Profil vérifié</span>
@@ -183,11 +236,7 @@ const ProfilePage = () => {
               
               <div className="info-item">
                 <label>Âge</label>
-                <div className="info-value">
-                  {profile.birthYear 
-                    ? `${new Date().getFullYear() - profile.birthYear} ans` 
-                    : 'Non spécifié'}
-                </div>
+                <div className="info-value">{getAge()}</div>
               </div>
               
               <div className="info-item">
@@ -239,7 +288,7 @@ const ProfilePage = () => {
               <div className="info-item">
                 <label>Date d'inscription</label>
                 <div className="info-value">
-                  {new Date(profile.createdAt).toLocaleDateString()}
+                  {formatDate(profile.createdAt)}
                 </div>
               </div>
             </div>
@@ -288,11 +337,15 @@ const ProfilePage = () => {
                   photos.map((photo, index) => (
                     <div key={index} className="photo-item">
                       <div className="photo-thumbnail">
-                        <img src={photo} alt={`Photo ${index + 1}`} />
+                        <img 
+                          src={photo} 
+                          alt={`${index + 1} de ${getUsername()}`} 
+                        />
                       </div>
                       <button
                         onClick={() => handleRemovePhoto(index)}
                         className="btn-remove-photo"
+                        aria-label={`Supprimer la photo ${index + 1}`}
                       >
                         ✕
                       </button>
@@ -442,7 +495,6 @@ const ProfilePage = () => {
       </div>
     </div>
   );
-}
 };
 
 export default ProfilePage;

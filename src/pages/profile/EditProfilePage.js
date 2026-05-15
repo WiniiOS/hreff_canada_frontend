@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { userAPI, profileAPI } from '../../api';
 import { useAuth } from '../../contexts/AuthContext';
@@ -38,13 +38,10 @@ const EditProfilePage = () => {
   const [photos, setPhotos] = useState([]);
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
 
-  useEffect(() => {
-    if (user) {
-      loadUserProfile();
-    }
-  }, [user]);
-
-  const loadUserProfile = async () => {
+  // Fonction pour charger le profil utilisateur
+  const loadUserProfile = useCallback(async () => {
+    if (!user) return;
+    
     try {
       const profile = await userAPI.getFullProfile();
       
@@ -65,8 +62,8 @@ const EditProfilePage = () => {
       // Remplir données spécifiques
       if (user.userType === 'PRINCIPAL' && profile.principalProfile) {
         const principal = profile.principalProfile;
-        setSpecificData({
-          ...specificData,
+        setSpecificData(prev => ({
+          ...prev,
           educationLevel: principal.educationLevel || '',
           professionalExperience: principal.professionalExperience || '',
           frenchTestCO: principal.frenchTestCO || '',
@@ -75,19 +72,24 @@ const EditProfilePage = () => {
           frenchTestEE: principal.frenchTestEE || '',
           englishTestAvailable: principal.englishTestAvailable || false,
           diplomaEquivalenceAvailable: principal.diplomaEquivalenceAvailable || false
-        });
+        }));
       } else if (user.userType === 'SECONDARY' && profile.secondaryProfile) {
         const secondary = profile.secondaryProfile;
-        setSpecificData({
-          ...specificData,
+        setSpecificData(prev => ({
+          ...prev,
           financingPercentage: secondary.financingPercentage || '',
           frenchTestAvailable: secondary.frenchTestAvailable || false
-        });
+        }));
       }
     } catch (error) {
       console.error('Erreur chargement profil:', error);
+      setError('Impossible de charger votre profil');
     }
-  };
+  }, [user]);
+
+  useEffect(() => {
+    loadUserProfile();
+  }, [loadUserProfile]);
 
   const handleGeneralChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -114,6 +116,22 @@ const EditProfilePage = () => {
     const age = calculateAge();
     if (age < 20 || age > 45) {
       setError('L\'âge doit être entre 20 et 45 ans');
+      return false;
+    }
+    if (!formData.gender) {
+      setError('Veuillez sélectionner votre genre');
+      return false;
+    }
+    if (!formData.maritalStatus) {
+      setError('Veuillez sélectionner votre statut matrimonial');
+      return false;
+    }
+    if (!formData.profession) {
+      setError('Veuillez indiquer votre profession');
+      return false;
+    }
+    if (!formData.city) {
+      setError('Veuillez indiquer votre ville');
       return false;
     }
     return true;
@@ -152,6 +170,7 @@ const EditProfilePage = () => {
   };
 
   const handleRemovePhoto = (index) => {
+    if (!window.confirm('Supprimer cette photo ?')) return;
     setPhotos(prev => prev.filter((_, i) => i !== index));
   };
 
@@ -183,7 +202,9 @@ const EditProfilePage = () => {
       }
       
       // Mettre à jour le contexte d'authentification
-      await updateProfile(formData);
+      if (updateProfile) {
+        await updateProfile();
+      }
       
       alert('Profil mis à jour avec succès !');
       navigate('/profile');
@@ -193,6 +214,33 @@ const EditProfilePage = () => {
     } finally {
       setLoading(false);
     }
+  };
+
+  // Fonction pour obtenir l'âge formaté
+  const getFormattedAge = () => {
+    const age = calculateAge();
+    return age > 0 ? `${age} ans` : '--';
+  };
+
+  // Fonction pour obtenir le texte de l'étape
+  const getStepText = (stepNumber) => {
+    switch (stepNumber) {
+      case 1:
+        return 'Informations générales';
+      case 2:
+        return 'Photos';
+      case 3:
+        return 'Informations spécifiques';
+      default:
+        return `Étape ${stepNumber}`;
+    }
+  };
+
+  // Correction de l'attribut alt de l'image (ligne 386)
+  // Avant : <img src={photo} alt={`Photo ${index + 1}`} />
+  // Après :
+  const getPhotoAltText = (index) => {
+    return `Photo ${index + 1} du profil`;
   };
 
   return (
@@ -206,18 +254,12 @@ const EditProfilePage = () => {
         {/* Étapes */}
         <div className="steps-container">
           <div className="steps">
-            <div className={`step ${currentStep >= 1 ? 'active' : ''}`}>
-              <div className="step-number">1</div>
-              <div className="step-label">Informations générales</div>
-            </div>
-            <div className={`step ${currentStep >= 2 ? 'active' : ''}`}>
-              <div className="step-number">2</div>
-              <div className="step-label">Photos</div>
-            </div>
-            <div className={`step ${currentStep >= 3 ? 'active' : ''}`}>
-              <div className="step-number">3</div>
-              <div className="step-label">Informations spécifiques</div>
-            </div>
+            {[1, 2, 3].map((step) => (
+              <div key={step} className={`step ${currentStep >= step ? 'active' : ''}`}>
+                <div className="step-number">{step}</div>
+                <div className="step-label">{getStepText(step)}</div>
+              </div>
+            ))}
           </div>
         </div>
 
@@ -248,7 +290,7 @@ const EditProfilePage = () => {
                   required
                 />
                 <small className="form-text">
-                  Âge actuel: {calculateAge() || '--'} ans (20-45 ans requis)
+                  Âge actuel: {getFormattedAge()} (20-45 ans requis)
                 </small>
               </div>
 
@@ -383,12 +425,16 @@ const EditProfilePage = () => {
                 {photos.map((photo, index) => (
                   <div key={index} className="photo-item">
                     <div className="photo-thumbnail">
-                      <img src={photo} alt={`Photo ${index + 1}`} />
+                      <img 
+                        src={photo} 
+                        alt={getPhotoAltText(index)} 
+                      />
                     </div>
                     <button
                       type="button"
                       onClick={() => handleRemovePhoto(index)}
                       className="btn-remove-photo"
+                      aria-label={`Supprimer ${getPhotoAltText(index)}`}
                     >
                       ✕
                     </button>

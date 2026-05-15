@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import '../../styles/components.css';
@@ -9,10 +9,15 @@ const RegisterPage = () => {
     password: '',
     confirmPassword: '',
     userType: 'PRINCIPAL',
-    country: 'Cameroun'
+    country: 'Cameroon',
+    // Valeurs par défaut pour les champs obligatoires
+    birthYear: 1995,
+    gender: 'MALE',
+    maritalStatus: 'SINGLE'
   });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [acceptTerms, setAcceptTerms] = useState(false);
   
   const { register } = useAuth();
   const navigate = useNavigate();
@@ -23,15 +28,25 @@ const RegisterPage = () => {
       ...prev,
       [name]: value
     }));
+    if (error) setError('');
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError('');
-    
+  
     // Validation
-    if (formData.password !== formData.confirmPassword) {
-      setError('Les mots de passe ne correspondent pas');
+    if (!formData.email.trim()) {
+      setError('Veuillez entrer votre adresse email');
+      return;
+    }
+    
+    if (!/\S+@\S+\.\S+/.test(formData.email)) {
+      setError('Veuillez entrer une adresse email valide');
+      return;
+    }
+    
+    if (!formData.password) {
+      setError('Veuillez choisir un mot de passe');
       return;
     }
     
@@ -40,23 +55,67 @@ const RegisterPage = () => {
       return;
     }
     
+    // Validation stricte du mot de passe selon les exigences de l'API
+    const hasUpperCase = /[A-Z]/.test(formData.password);
+    const hasLowerCase = /[a-z]/.test(formData.password);
+    const hasNumber = /\d/.test(formData.password);
+    const hasSpecialChar = /[@$!%*?&]/.test(formData.password);
+    
+    if (!hasUpperCase) {
+      setError('Le mot de passe doit contenir au moins une majuscule');
+      return;
+    }
+    if (!hasLowerCase) {
+      setError('Le mot de passe doit contenir au moins une minuscule');
+      return;
+    }
+    if (!hasNumber) {
+      setError('Le mot de passe doit contenir au moins un chiffre');
+      return;
+    }
+    if (!hasSpecialChar) {
+      setError('Le mot de passe doit contenir au moins un caractère spécial (@$!%*?&)');
+      return;
+    }
+    
+    if (formData.password !== formData.confirmPassword) {
+      setError('Les mots de passe ne correspondent pas');
+      return;
+    }
+    
+    if (!acceptTerms) {
+      setError('Vous devez accepter les conditions d\'utilisation');
+      return;
+    }
+    
+    setError('');
     setLoading(true);
 
     try {
-      const result = await register({
+      // Envoyer TOUS les champs requis par l'API
+      const registerData = {
         email: formData.email,
         password: formData.password,
+        confirmPassword: formData.confirmPassword,
         userType: formData.userType,
+        birthYear: parseInt(formData.birthYear),
+        gender: formData.gender,
+        maritalStatus: formData.maritalStatus,
         country: formData.country
-      });
+      };
+      
+      console.log('📝 Sending registration data:', registerData);
+      
+      const result = await register(registerData);
       
       if (result.success) {
-        navigate('/dashboard');
+        navigate('/profile/edit');
       } else {
         setError(result.error || 'Erreur lors de l\'inscription');
       }
     } catch (err) {
-      setError('Une erreur est survenue lors de l\'inscription');
+      console.error('Register page error:', err);
+      setError(err.message || 'Une erreur inattendue est survenue');
     } finally {
       setLoading(false);
     }
@@ -64,7 +123,7 @@ const RegisterPage = () => {
 
   return (
     <div className="auth-page">
-      <div className="auth-container">
+      <div className="auth-container register-container">
         <div className="auth-card">
           <div className="auth-header">
             <h2>Créer un compte</h2>
@@ -72,8 +131,14 @@ const RegisterPage = () => {
           </div>
 
           {error && (
-            <div className="alert alert-error">
-              {error}
+            <div className="alert alert-error" role="alert">
+              <div className="alert-content">
+                <span className="alert-icon">⚠️</span>
+                <div>
+                  <strong>Erreur</strong>
+                  <p>{error}</p>
+                </div>
+              </div>
             </div>
           )}
 
@@ -91,6 +156,9 @@ const RegisterPage = () => {
                 className="form-control"
                 required
                 disabled={loading}
+                placeholder="exemple@email.com"
+                autoComplete="email"
+                autoFocus
               />
             </div>
 
@@ -108,9 +176,11 @@ const RegisterPage = () => {
                 required
                 disabled={loading}
                 minLength="8"
+                placeholder="Minimum 8 caractères"
+                autoComplete="new-password"
               />
-              <small className="form-text">
-                Minimum 8 caractères
+              <small className="form-text text-muted">
+                Minimum 8 caractères (doit contenir majuscule, minuscule, chiffre et caractère spécial)
               </small>
             </div>
 
@@ -127,7 +197,73 @@ const RegisterPage = () => {
                 className="form-control"
                 required
                 disabled={loading}
+                placeholder="Répétez votre mot de passe"
+                autoComplete="new-password"
               />
+            </div>
+
+            <div className="form-row">
+              <div className="form-group half">
+                <label htmlFor="birthYear" className="form-label">
+                  Année de naissance *
+                </label>
+                <select
+                  id="birthYear"
+                  name="birthYear"
+                  value={formData.birthYear}
+                  onChange={handleChange}
+                  className="form-control"
+                  required
+                  disabled={loading}
+                >
+                  {Array.from({ length: 50 }, (_, i) => {
+                    const year = new Date().getFullYear() - i;
+                    return (
+                      <option key={year} value={year}>
+                        {year}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+
+              <div className="form-group half">
+                <label htmlFor="gender" className="form-label">
+                  Genre *
+                </label>
+                <select
+                  id="gender"
+                  name="gender"
+                  value={formData.gender}
+                  onChange={handleChange}
+                  className="form-control"
+                  required
+                  disabled={loading}
+                >
+                  <option value="MALE">Homme</option>
+                  <option value="FEMALE">Femme</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="maritalStatus" className="form-label">
+                Situation matrimoniale *
+              </label>
+              <select
+                id="maritalStatus"
+                name="maritalStatus"
+                value={formData.maritalStatus}
+                onChange={handleChange}
+                className="form-control"
+                required
+                disabled={loading}
+              >
+                <option value="SINGLE">Célibataire</option>
+                <option value="MARRIED">Marié(e)</option>
+                <option value="DIVORCED">Divorcé(e)</option>
+                <option value="WIDOWED">Veuf/Veuve</option>
+              </select>
             </div>
 
             <div className="form-group">
@@ -165,11 +301,11 @@ const RegisterPage = () => {
                 className="form-control"
                 disabled={loading}
               >
-                <option value="Cameroun">Cameroun</option>
+                <option value="Cameroon">Cameroun</option>
                 <option value="France">France</option>
-                <option value="Côte d'Ivoire">Côte d'Ivoire</option>
-                <option value="Sénégal">Sénégal</option>
-                <option value="Autre">Autre</option>
+                <option value="Ivory Coast">Côte d'Ivoire</option>
+                <option value="Senegal">Sénégal</option>
+                <option value="Other">Autre</option>
               </select>
             </div>
 
@@ -177,11 +313,13 @@ const RegisterPage = () => {
               <label className="checkbox-label">
                 <input
                   type="checkbox"
-                  required
+                  checked={acceptTerms}
+                  onChange={(e) => setAcceptTerms(e.target.checked)}
                   disabled={loading}
                 />
                 <span>
-                  J'accepte les <Link to="/terms">Conditions Générales d'Utilisation</Link> et la <Link to="/privacy">Politique de Confidentialité</Link>
+                  J'accepte les <Link to="/terms" target="_blank">Conditions Générales d'Utilisation</Link> et la{' '}
+                  <Link to="/privacy" target="_blank">Politique de Confidentialité</Link>
                 </span>
               </label>
             </div>
@@ -189,9 +327,16 @@ const RegisterPage = () => {
             <button
               type="submit"
               className="btn btn-primary btn-block"
-              disabled={loading}
+              disabled={loading || !acceptTerms}
             >
-              {loading ? 'Inscription en cours...' : 'S\'inscrire'}
+              {loading ? (
+                <>
+                  <span className="spinner spinner-sm"></span>
+                  Inscription en cours...
+                </>
+              ) : (
+                'Créer mon compte'
+              )}
             </button>
           </form>
 
